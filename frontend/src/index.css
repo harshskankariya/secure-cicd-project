@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+/* Global application theme */
+:root {
+  font-family: Inter, Arial, sans-serif;
+  color: #f1f5f9;
+  background-color: #090e17;
+  color-scheme: dark;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Consistent element sizing */
+* {
+  box-sizing: border-box;
+}
+
+/* Remove default browser spacing */
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+/* Full-width React application */
+#root {
+  width: 100%;
+  min-height: 100vh;
+}
+
+/* Interactive button cursor */
+button {
+  cursor: pointer;
+}
+
+/* Disabled button cursor */
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #090e17;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
