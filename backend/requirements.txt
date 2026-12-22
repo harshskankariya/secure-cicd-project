@@ -25,3 +25,5 @@ SQLAlchemy==2.1.10
 typing_extensions==4.16.0
 tzdata==2026.6
 Werkzeug==3.1.9
+Flask-JWT-Extended==4.7.4
+PyJWT==2.15.1
