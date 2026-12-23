@@ -2,6 +2,11 @@ import { useState } from 'react'
 import ForgotPassword from './ForgotPassword'
 
 import {
+  authApi,
+  getApiErrorMessage,
+} from '../services/api'
+
+import {
   ShieldCheck,
   Eye,
   EyeOff,
@@ -9,14 +14,24 @@ import {
   Lock,
   User,
   ArrowRight,
+  Loader2,
 } from 'lucide-react'
+
 
 function Auth({ onLogin }) {
 
   const [isRegister, setIsRegister] = useState(false)
-  const [isForgotPassword, setIsForgotPassword] = useState(false)
-  const [showPassword, setShowPassword] = useState(false)
+
+  const [isForgotPassword, setIsForgotPassword] =
+    useState(false)
+
+  const [showPassword, setShowPassword] =
+    useState(false)
+
   const [error, setError] = useState('')
+
+  const [isSubmitting, setIsSubmitting] =
+    useState(false)
 
   const [formData, setFormData] = useState({
     name: '',
@@ -24,6 +39,9 @@ function Auth({ onLogin }) {
     password: '',
     confirmPassword: '',
   })
+
+
+  // Update form fields
 
   function updateField(event) {
 
@@ -35,12 +53,20 @@ function Auth({ onLogin }) {
     }))
 
     setError('')
+
   }
+
+
+  // Switch between login and registration
 
   function switchMode() {
 
+    if (isSubmitting) return
+
     setIsRegister((previous) => !previous)
+
     setError('')
+
     setShowPassword(false)
 
     setFormData({
@@ -49,51 +75,137 @@ function Auth({ onLogin }) {
       password: '',
       confirmPassword: '',
     })
+
   }
 
-  function handleSubmit(event) {
+
+  // Submit authentication request
+
+  async function handleSubmit(event) {
 
     event.preventDefault()
 
-    if (formData.password.length < 8) {
-      setError('Password must contain at least 8 characters.')
+    if (isSubmitting) return
+
+    setError('')
+
+    const passwordLength =
+      Array.from(formData.password).length
+
+    if (
+      passwordLength < 8 ||
+      passwordLength > 128
+    ) {
+
+      setError(
+        'Password must contain 8 to 128 characters.'
+      )
+
       return
+
     }
 
     if (isRegister && !formData.name.trim()) {
+
       setError('Please enter your full name.')
+
       return
+
     }
 
     if (
       isRegister &&
       formData.password !== formData.confirmPassword
     ) {
+
       setError('Passwords do not match.')
+
       return
+
     }
 
-    // Frontend demonstration only.
-    // Actual authentication will be added in the backend.
+    setIsSubmitting(true)
 
-    onLogin({
-      name: isRegister
-        ? formData.name.trim()
-        : formData.email.split('@')[0],
+    let accountCreated = false
 
-      email: formData.email,
-    })
+    try {
+
+      const credentials = {
+        email: formData.email.trim(),
+        password: formData.password,
+      }
+
+      // Register a new account
+
+      if (isRegister) {
+
+        await authApi.register({
+          name: formData.name.trim(),
+          ...credentials,
+        })
+
+        accountCreated = true
+
+      }
+
+      // Authenticate user
+
+      const response = await authApi.login(
+        credentials
+      )
+
+      onLogin(response.user)
+
+    } catch (error) {
+
+      if (accountCreated) {
+
+        setIsRegister(false)
+
+        setFormData((previous) => ({
+          ...previous,
+          password: '',
+          confirmPassword: '',
+        }))
+
+        setError(
+          'Account created. Please sign in to continue.'
+        )
+
+      } else {
+
+        setError(getApiErrorMessage(error))
+
+      }
+
+    } finally {
+
+      setIsSubmitting(false)
+
+    }
+
   }
+
 
   const inputStyle =
     'w-full bg-[#0d111b] border border-slate-700 rounded-lg py-3 pl-11 pr-4 text-white outline-none focus:border-cyan-500 transition-colors'
-if (isForgotPassword) {
-  return (
-    <ForgotPassword
-      onBack={() => setIsForgotPassword(false)}
-    />
-  )
-}
+
+
+  // Forgot password preview
+
+  if (isForgotPassword) {
+
+    return (
+
+      <ForgotPassword
+        onBack={() => setIsForgotPassword(false)}
+      />
+
+    )
+
+  }
+
+
   return (
 
     <div className="min-h-screen bg-[#0d111b] flex items-center justify-center p-5">
@@ -125,6 +237,7 @@ if (isForgotPassword) {
 
         </div>
 
+
         {/* Authentication Card */}
 
         <div className="bg-[#111a29] border border-slate-800 rounded-2xl p-7 shadow-2xl">
@@ -145,35 +258,76 @@ if (isForgotPassword) {
 
           </p>
 
+
+          {/* Authentication Form */}
+
           <form
             onSubmit={handleSubmit}
-            className="space-y-5 mt-6"
+            className="mt-6"
           >
 
-            {/* Full Name */}
+            <fieldset
+              disabled={isSubmitting}
+              className="space-y-5 min-w-0"
+            >
 
-            {isRegister && (
+              {/* Full Name */}
+
+              {isRegister && (
+
+                <label className="block">
+
+                  <span className="text-slate-300 text-sm">
+                    Full Name
+                  </span>
+
+                  <div className="relative mt-2">
+
+                    <User
+                      size={18}
+                      className="absolute left-4 top-3.5 text-slate-500"
+                    />
+
+                    <input
+                      type="text"
+                      name="name"
+                      value={formData.name}
+                      onChange={updateField}
+                      placeholder="Enter your full name"
+                      autoComplete="name"
+                      className={inputStyle}
+                      required
+                    />
+
+                  </div>
+
+                </label>
+
+              )}
+
+
+              {/* Email Address */}
 
               <label className="block">
 
                 <span className="text-slate-300 text-sm">
-                  Full Name
+                  Email Address
                 </span>
 
                 <div className="relative mt-2">
 
-                  <User
+                  <Mail
                     size={18}
                     className="absolute left-4 top-3.5 text-slate-500"
                   />
 
                   <input
-                    type="text"
-                    name="name"
-                    value={formData.name}
+                    type="email"
+                    name="email"
+                    value={formData.email}
                     onChange={updateField}
-                    placeholder="Enter your full name"
-                    autoComplete="name"
+                    placeholder="you@example.com"
+                    autoComplete="email"
                     className={inputStyle}
                     required
                   />
@@ -182,126 +336,13 @@ if (isForgotPassword) {
 
               </label>
 
-            )}
 
-            {/* Email */}
-
-            <label className="block">
-
-              <span className="text-slate-300 text-sm">
-                Email Address
-              </span>
-
-              <div className="relative mt-2">
-
-                <Mail
-                  size={18}
-                  className="absolute left-4 top-3.5 text-slate-500"
-                />
-
-                <input
-                  type="email"
-                  name="email"
-                  value={formData.email}
-                  onChange={updateField}
-                  placeholder="you@example.com"
-                  autoComplete="email"
-                  className={inputStyle}
-                  required
-                />
-
-              </div>
-
-            </label>
-
-            {/* Password */}
-
-            <label className="block">
-
-              <span className="text-slate-300 text-sm">
-                Password
-              </span>
-
-              <div className="relative mt-2">
-
-                <Lock
-                  size={18}
-                  className="absolute left-4 top-3.5 text-slate-500"
-                />
-
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  name="password"
-                  value={formData.password}
-                  onChange={updateField}
-                  placeholder="Enter your password"
-                  autoComplete={
-                    isRegister
-                      ? 'new-password'
-                      : 'current-password'
-                  }
-                  className={`${inputStyle} pr-12`}
-                  required
-                />
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setShowPassword((previous) => !previous)
-                  }
-                  aria-label={
-                    showPassword
-                      ? 'Hide password'
-                      : 'Show password'
-                  }
-                  className="absolute right-4 top-3.5 text-slate-400 hover:text-white"
-                >
-
-                  {showPassword
-                    ? <EyeOff size={19} />
-                    : <Eye size={19} />}
-
-                </button>
-
-              </div>
-
-            </label>
-{/* Forgot Password */}
-
-{!isRegister && (
-
-  <div className="flex justify-end">
-
-    <button
-      type="button"
-      onClick={() => {
-        setFormData((previous) => ({
-          ...previous,
-          password: '',
-          confirmPassword: '',
-        }))
-        setError('')
-        setShowPassword(false)
-        setIsForgotPassword(true)
-      }}
-      className="text-cyan-400 hover:text-cyan-300 text-sm font-medium"
-    >
-
-      Forgot Password?
-
-    </button>
-
-  </div>
-
-)}
-            {/* Confirm Password */}
-
-            {isRegister && (
+              {/* Password */}
 
               <label className="block">
 
                 <span className="text-slate-300 text-sm">
-                  Confirm Password
+                  Password
                 </span>
 
                 <div className="relative mt-2">
@@ -312,51 +353,160 @@ if (isForgotPassword) {
                   />
 
                   <input
-                    type="password"
-                    name="confirmPassword"
-                    value={formData.confirmPassword}
+                    type={showPassword ? 'text' : 'password'}
+                    name="password"
+                    value={formData.password}
                     onChange={updateField}
-                    placeholder="Confirm your password"
-                    autoComplete="new-password"
-                    className={inputStyle}
+                    placeholder="Enter your password"
+                    autoComplete={
+                      isRegister
+                        ? 'new-password'
+                        : 'current-password'
+                    }
+                    className={`${inputStyle} pr-12`}
                     required
                   />
 
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShowPassword((previous) => !previous)
+                    }
+                    aria-label={
+                      showPassword
+                        ? 'Hide password'
+                        : 'Show password'
+                    }
+                    className="absolute right-4 top-3.5 text-slate-400 hover:text-white"
+                  >
+
+                    {showPassword
+                      ? <EyeOff size={19} />
+                      : <Eye size={19} />}
+
+                  </button>
+
                 </div>
+
+                {isRegister && (
+
+                  <p className="text-xs text-slate-500 mt-2">
+                    Use 8 to 128 characters.
+                  </p>
+
+                )}
 
               </label>
 
-            )}
 
-            {/* Validation Error */}
+              {/* Forgot Password */}
 
-            {error && (
+              {!isRegister && (
 
-              <div
-                role="alert"
-                className="bg-red-500/10 border border-red-500/20 text-red-400 text-sm rounded-lg p-3"
+                <div className="flex justify-end">
+
+                  <button
+                    type="button"
+                    onClick={() => {
+
+                      setFormData((previous) => ({
+                        ...previous,
+                        password: '',
+                        confirmPassword: '',
+                      }))
+
+                      setError('')
+                      setShowPassword(false)
+                      setIsForgotPassword(true)
+
+                    }}
+                    className="text-cyan-400 hover:text-cyan-300 text-sm font-medium"
+                  >
+
+                    Forgot Password?
+
+                  </button>
+
+                </div>
+
+              )}
+
+
+              {/* Confirm Password */}
+
+              {isRegister && (
+
+                <label className="block">
+
+                  <span className="text-slate-300 text-sm">
+                    Confirm Password
+                  </span>
+
+                  <div className="relative mt-2">
+
+                    <Lock
+                      size={18}
+                      className="absolute left-4 top-3.5 text-slate-500"
+                    />
+
+                    <input
+                      type="password"
+                      name="confirmPassword"
+                      value={formData.confirmPassword}
+                      onChange={updateField}
+                      placeholder="Confirm your password"
+                      autoComplete="new-password"
+                      className={inputStyle}
+                      required
+                    />
+
+                  </div>
+
+                </label>
+
+              )}
+
+
+              {/* Error Message */}
+
+              {error && (
+
+                <div
+                  role="alert"
+                  className="bg-red-500/10 border border-red-500/20 text-red-400 text-sm rounded-lg p-3"
+                >
+
+                  {error}
+
+                </div>
+
+              )}
+
+
+              {/* Submit Button */}
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full flex items-center justify-center gap-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold rounded-lg py-3 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
 
-                {error}
+                {isSubmitting
+                  ? 'Please wait...'
+                  : isRegister
+                    ? 'Create Account'
+                    : 'Sign In'}
 
-              </div>
+                {isSubmitting
+                  ? <Loader2 size={18} className="animate-spin" />
+                  : <ArrowRight size={18} />}
 
-            )}
+              </button>
 
-            {/* Submit Button */}
-
-            <button
-              type="submit"
-              className="w-full flex items-center justify-center gap-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold rounded-lg py-3 transition-colors"
-            >
-
-              {isRegister ? 'Create Account' : 'Sign In'}
-
-              <ArrowRight size={18} />
-
-            </button>
+            </fieldset>
 
           </form>
+
 
           {/* Switch Login / Registration */}
 
@@ -372,11 +522,14 @@ if (isForgotPassword) {
 
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={switchMode}
-              className="text-cyan-400 hover:text-cyan-300 font-medium ml-2"
+              className="text-cyan-400 hover:text-cyan-300 font-medium ml-2 disabled:opacity-50"
             >
 
-              {isRegister ? 'Sign In' : 'Create Account'}
+              {isRegister
+                ? 'Sign In'
+                : 'Create Account'}
 
             </button>
 
@@ -384,12 +537,10 @@ if (isForgotPassword) {
 
         </div>
 
-        <p className="text-center text-yellow-400 text-xs mt-6">
-          Development mode — use dummy credentials only.
-          Real authentication is not connected.
-        </p>
 
-        <p className="text-center text-slate-500 text-xs mt-3">
+        {/* Footer */}
+
+        <p className="text-center text-slate-500 text-xs mt-6">
           SecureOps | DevSecOps Platform
         </p>
 
@@ -398,6 +549,7 @@ if (isForgotPassword) {
     </div>
 
   )
+
 }
 
 export default Auth

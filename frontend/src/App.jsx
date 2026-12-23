@@ -1,50 +1,63 @@
-
-import { useState, lazy, Suspense } from 'react'
+import {
+  useState,
+  useEffect,
+  useRef,
+  lazy,
+  Suspense,
+} from 'react'
 
 import { Loader2 } from 'lucide-react'
 
 import DashboardLayout from './layouts/DashboardLayout'
 
-// ==========================================
-// LAZY LOADING — PERFORMANCE OPTIMIZATION
-// ==========================================
+import {
+  authApi,
+  getApiErrorMessage,
+} from './services/api'
+
+
+// Lazy loading
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
-
 const NewScan = lazy(() => import('./pages/NewScan'))
-
 const Vulnerabilities = lazy(() => import('./pages/Vulnerabilities'))
-
 const Remediation = lazy(() => import('./pages/Remediation'))
-
 const ScanHistory = lazy(() => import('./pages/ScanHistory'))
-
 const Pipeline = lazy(() => import('./pages/Pipeline'))
-
 const Reports = lazy(() => import('./pages/Reports'))
-
 const Settings = lazy(() => import('./pages/Settings'))
-
 const Auth = lazy(() => import('./pages/Auth'))
 
-// ==========================================
-// PAGE MAPPING
-// ==========================================
+
+// Page mapping
 
 const pages = {
+
   Overview: Dashboard,
   'New Scan': NewScan,
-  Vulnerabilities: Vulnerabilities,
-  Remediation: Remediation,
+  Vulnerabilities,
+  Remediation,
   'Scan History': ScanHistory,
   'CI/CD Pipeline': Pipeline,
-  Reports: Reports,
-  Settings: Settings,
+  Reports,
+  Settings,
+
 }
 
-// ==========================================
-// REUSABLE PAGE LOADING COMPONENT
-// ==========================================
+
+// Default scan preferences
+
+const defaultPreferences = {
+
+  severity: 'HIGH',
+  securityGate: true,
+  ignoreUnfixed: false,
+  notifications: true,
+
+}
+
+
+// Loading component
 
 function PageLoader({ fullScreen = false }) {
 
@@ -79,9 +92,8 @@ function PageLoader({ fullScreen = false }) {
 
 }
 
-// ==========================================
-// MAIN APPLICATION
-// ==========================================
+
+// Main application
 
 function App() {
 
@@ -93,33 +105,164 @@ function App() {
   const [demoMode, setDemoMode] =
     useState(false)
 
-  // ==========================================
-  // LOGIN
-  // ==========================================
+  const [preferences, setPreferences] =
+    useState(defaultPreferences)
+
+  const [sessionStatus, setSessionStatus] =
+    useState('checking')
+
+  const [sessionError, setSessionError] =
+    useState('')
+
+  const [retryCount, setRetryCount] =
+    useState(0)
+
+  const [logoutError, setLogoutError] =
+    useState('')
+
+  const logoutInFlight = useRef(false)
+
+
+  // Restore authentication on page load
+
+  useEffect(() => {
+
+    let active = true
+
+    async function initializeSession() {
+
+      try {
+
+        const restoredUser =
+          await authApi.restoreSession()
+
+        if (active) {
+
+          setUser(restoredUser)
+
+          setSessionStatus('ready')
+
+        }
+
+      } catch (error) {
+
+        if (active) {
+
+          setSessionError(
+            getApiErrorMessage(error)
+          )
+
+          setSessionStatus('error')
+
+        }
+
+      }
+
+    }
+
+    initializeSession()
+
+    return () => {
+
+      active = false
+
+    }
+
+  }, [retryCount])
+
+
+  // Successful authentication
 
   function handleLogin(userData) {
 
     setUser(userData)
+
     setActivePage('Overview')
+
     setDemoMode(false)
+
+    setPreferences(defaultPreferences)
+
+    setLogoutError('')
 
   }
 
-  // ==========================================
-  // LOGOUT
-  // ==========================================
 
-  function handleLogout() {
+  // Reset the local workspace
+
+  function clearLocalSession() {
 
     setUser(null)
+
     setActivePage('Overview')
+
     setDemoMode(false)
+
+    setPreferences(defaultPreferences)
+
+    setLogoutError('')
 
   }
 
-  // ==========================================
-  // PROFILE UPDATE
-  // ==========================================
+
+  // Server-side logout
+
+  async function handleLogout() {
+
+    if (logoutInFlight.current) {
+      return
+    }
+
+    logoutInFlight.current = true
+
+    setLogoutError('')
+
+    try {
+
+      await authApi.logout()
+
+      clearLocalSession()
+
+    } catch (error) {
+
+      // The session may already have expired
+
+      if (error.response?.status === 401) {
+
+        try {
+
+          await authApi.me()
+
+        } catch (profileError) {
+
+          if (
+            profileError.response?.status === 401
+          ) {
+
+            clearLocalSession()
+
+            return
+
+          }
+
+        }
+
+      }
+
+      setLogoutError(
+        getApiErrorMessage(error)
+      )
+
+    } finally {
+
+      logoutInFlight.current = false
+
+    }
+
+  }
+
+
+  // Profile update preview
 
   function handleProfileUpdate(profile) {
 
@@ -130,25 +273,79 @@ function App() {
       }
 
       return {
+
         ...previous,
+
         name: profile.name ?? previous.name,
+
       }
 
     })
 
   }
 
-  // ==========================================
-  // AUTHENTICATION PAGE
-  // ==========================================
+
+  // Check authentication before displaying UI
+
+  if (sessionStatus === 'checking') {
+
+    return <PageLoader fullScreen />
+
+  }
+
+
+  // Backend connection failure
+
+  if (sessionStatus === 'error') {
+
+    return (
+
+      <div className="min-h-screen bg-[#090e17] flex items-center justify-center p-6">
+
+        <div className="max-w-md text-center space-y-5">
+
+          <h1 className="text-2xl font-bold text-white">
+            Unable to connect
+          </h1>
+
+          <p className="text-slate-400">
+            {sessionError}
+          </p>
+
+          <button
+            type="button"
+            onClick={() => {
+
+              setSessionStatus('checking')
+
+              setRetryCount((previous) =>
+                previous + 1
+              )
+
+            }}
+            className="bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-lg px-6 py-3 font-semibold"
+          >
+
+            Retry
+
+          </button>
+
+        </div>
+
+      </div>
+
+    )
+
+  }
+
+
+  // Show login page when unauthenticated
 
   if (!user) {
 
     return (
 
-      <Suspense
-        fallback={<PageLoader fullScreen />}
-      >
+      <Suspense fallback={<PageLoader fullScreen />}>
 
         <Auth onLogin={handleLogin} />
 
@@ -158,9 +355,8 @@ function App() {
 
   }
 
-  // ==========================================
-  // ACTIVE DASHBOARD PAGE
-  // ==========================================
+
+  // Active dashboard page
 
   const ActiveComponent =
     pages[activePage] || Dashboard
@@ -174,14 +370,30 @@ function App() {
       onLogout={handleLogout}
     >
 
+      {logoutError && (
+
+        <div
+          role="alert"
+          className="mb-4 p-4 rounded-lg border border-red-500/20 bg-red-500/10 text-red-400"
+        >
+
+          Logout failed: {logoutError}
+
+        </div>
+
+      )}
+
       <Suspense fallback={<PageLoader />}>
 
         <ActiveComponent
           user={user}
+          setUser={setUser}
           demoMode={demoMode}
           setDemoMode={setDemoMode}
           setActivePage={setActivePage}
           onProfileUpdate={handleProfileUpdate}
+          preferences={preferences}
+          setPreferences={setPreferences}
         />
 
       </Suspense>
@@ -192,4 +404,4 @@ function App() {
 
 }
 
-export default App
+export default App  
