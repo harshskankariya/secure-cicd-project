@@ -9,6 +9,60 @@ from .config import get_database_url, get_jwt_config
 from .extensions import db, jwt
 from .routes.auth import auth_bp
 
+from .services.session_service import is_token_revoked
+
+
+# Check server-side authentication session
+
+@jwt.token_in_blocklist_loader
+def check_token_revocation(jwt_header, jwt_payload):
+
+    return is_token_revoked(jwt_payload)
+
+
+# Handle missing authentication or CSRF verification failure
+
+@jwt.unauthorized_loader
+def unauthorized_token(reason):
+
+    return jsonify({
+        "error": "Authentication required.",
+        "code": "authentication_required"
+    }), 401
+
+
+# Handle invalid JWTs
+
+@jwt.invalid_token_loader
+def invalid_token(reason):
+
+    return jsonify({
+        "error": "Invalid authentication token.",
+        "code": "invalid_token"
+    }), 401
+
+
+# Handle expired JWTs
+
+@jwt.expired_token_loader
+def expired_token(jwt_header, jwt_payload):
+
+    return jsonify({
+        "error": "Authentication token expired.",
+        "code": "token_expired"
+    }), 401
+
+
+# Handle revoked authentication sessions
+
+@jwt.revoked_token_loader
+def revoked_token(jwt_header, jwt_payload):
+
+    return jsonify({
+        "error": "Authentication session is no longer valid.",
+        "code": "session_revoked"
+    }), 401
+
 
 def create_app(test_config=None):
 
@@ -27,8 +81,11 @@ def create_app(test_config=None):
         JWT_REFRESH_TOKEN_EXPIRES=timedelta(days=7),
         JWT_COOKIE_SAMESITE="Lax",
         JWT_COOKIE_CSRF_PROTECT=True,
+        JWT_CSRF_IN_COOKIES=True,
         JWT_ACCESS_COOKIE_PATH="/api/",
         JWT_REFRESH_COOKIE_PATH="/api/auth/",
+        JWT_ACCESS_CSRF_COOKIE_PATH="/",
+        JWT_REFRESH_CSRF_COOKIE_PATH="/",
         JWT_SESSION_COOKIE=True
     )
 
@@ -61,6 +118,21 @@ def create_app(test_config=None):
     # Register blueprints
 
     app.register_blueprint(auth_bp)
+
+    # Handle unexpected database failures
+
+    @app.errorhandler(SQLAlchemyError)
+    def handle_database_error(error):
+
+        db.session.rollback()
+
+        app.logger.warning(
+            "Database operation failed"
+        )
+
+        return jsonify({
+            "error": "Service temporarily unavailable."
+        }), 503
 
     # Backend health check
 

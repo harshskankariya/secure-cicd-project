@@ -1,9 +1,11 @@
 from flask import Blueprint, request, jsonify, current_app
 
 from flask_jwt_extended import (
-    create_access_token,
     set_access_cookies,
+    set_refresh_cookies,
+    unset_jwt_cookies,
     jwt_required,
+    get_jwt,
     get_jwt_identity
 )
 
@@ -16,6 +18,13 @@ from ..services.auth_service import (
     LoginError
 )
 
+from ..services.session_service import (
+    start_session,
+    refresh_session,
+    close_session,
+    SessionError
+)
+
 from ..repositories.user_repository import get_user_by_id
 
 
@@ -24,6 +33,16 @@ auth_bp = Blueprint(
     __name__,
     url_prefix="/api/auth"
 )
+
+
+# Prevent caching of authentication responses
+
+@auth_bp.after_request
+def prevent_auth_caching(response):
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return response
 
 
 # User Registration API
@@ -82,27 +101,28 @@ def login():
 
         user = login_user(data)
 
-        # Generate JWT access token
+        # Create authentication session and tokens
 
-        access_token = create_access_token(
-            identity=str(user["id"])
+        access_token, refresh_token = start_session(
+            user["id"]
         )
-
-        # Create HTTP response
 
         response = jsonify({
             "message": "Login successful.",
             "user": user
         })
 
-        # Store JWT in HttpOnly cookie
+        # Store both tokens in HttpOnly cookies
 
         set_access_cookies(
             response,
             access_token
         )
 
-        response.headers["Cache-Control"] = "no-store"
+        set_refresh_cookies(
+            response,
+            refresh_token
+        )
 
         return response, 200
 
@@ -129,8 +149,6 @@ def login():
 @jwt_required()
 def me():
 
-    # Retrieve user ID from JWT
-
     try:
 
         user_id = int(get_jwt_identity())
@@ -151,13 +169,9 @@ def me():
                 "error": "User account is unavailable."
             }), 401
 
-        response = jsonify({
+        return jsonify({
             "user": user
-        })
-
-        response.headers["Cache-Control"] = "no-store"
-
-        return response, 200
+        }), 200
 
     except SQLAlchemyError:
 
@@ -167,4 +181,88 @@ def me():
 
         return jsonify({
             "error": "User profile is temporarily unavailable."
+        }), 503
+
+
+# Refresh Authentication Tokens API
+
+@auth_bp.post("/refresh")
+@jwt_required(refresh=True)
+def refresh():
+
+    try:
+
+        access_token, refresh_token = refresh_session(
+            get_jwt()
+        )
+
+        response = jsonify({
+            "message": "Session refreshed successfully."
+        })
+
+        set_access_cookies(
+            response,
+            access_token
+        )
+
+        set_refresh_cookies(
+            response,
+            refresh_token
+        )
+
+        return response, 200
+
+    except SessionError as error:
+
+        return jsonify({
+            "error": str(error)
+        }), 401
+
+    except SQLAlchemyError:
+
+        current_app.logger.warning(
+            "Session refresh operation failed"
+        )
+
+        return jsonify({
+            "error": "Session refresh is temporarily unavailable."
+        }), 503
+
+
+# User Logout API
+
+@auth_bp.post("/logout")
+@jwt_required(refresh=True)
+def logout():
+
+    try:
+
+        # Revoke the authentication session
+
+        close_session(get_jwt())
+
+        response = jsonify({
+            "message": "Logout successful."
+        })
+
+        # Remove authentication and CSRF cookies
+
+        unset_jwt_cookies(response)
+
+        return response, 200
+
+    except SessionError as error:
+
+        return jsonify({
+            "error": str(error)
+        }), 401
+
+    except SQLAlchemyError:
+
+        current_app.logger.warning(
+            "Logout database operation failed"
+        )
+
+        return jsonify({
+            "error": "Logout is temporarily unavailable."
         }), 503
